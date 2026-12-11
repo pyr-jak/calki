@@ -5,7 +5,7 @@ import sys
 import matplotlib.pyplot as plt
 
 CPP_SOURCE = "main.cpp"
-EXECUTABLE = "./pi_calc"
+EXECUTABLE = "./pi_calc.exe"
 
 # Konfiguracja testow:
 # klucz   -> liczba podprzedzialow calki (N)

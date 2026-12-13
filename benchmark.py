@@ -1,36 +1,42 @@
 import os
 import re
+import shutil
 import subprocess
 import sys
 import matplotlib.pyplot as plt
 
 CPP_SOURCE = "main.cpp"
-EXECUTABLE = "./pi_calc.exe"
+EXECUTABLE = "pi_calc.exe" if os.name == "nt" else "./pi_calc"
 
-# Konfiguracja testow:
-# klucz   -> liczba podprzedzialow calki (N)
-# wartosc -> minimalna liczba watkow, od ktorej uruchamiamy obliczenia
-#            (zabezpieczenie, zeby 1 watek nie dostal miliarda iteracji)
-TESTS_CONFIG = {
-    100_000_000: 1,     # uruchomi sie dla watkow 1..50
-    1_000_000_000: 4,   # uruchomi sie dla watkow 4..50 (pomija 1-3)
-    3_000_000_000: 8,   # uruchomi sie dla watkow 8..50 (pomija 1-7)
-}
+# Lista liczb podprzedzialow calki - kazda seria przetestuje watki od 1 do 50
+STEPS_LIST = [
+    100_000_000,
+    1_000_000_000,
+    3_000_000_000,
+]
 
 MAX_THREADS = 50
 
 
 def ensure_compiled():
     """Kompiluje program C++ z optymalizacja -O3, jesli plik wykonywalny nie istnieje."""
-    if not os.path.exists(EXECUTABLE):
-        if not os.path.exists(CPP_SOURCE):
-            print(f"Blad: Nie znaleziono pliku {CPP_SOURCE} ani {EXECUTABLE}.")
-            sys.exit(1)
-        print(f"Kompilowanie {CPP_SOURCE} z flaga -O3...")
-        subprocess.run(
-            ["g++", "-std=c++17", "-O3", "-pthread", CPP_SOURCE, "-o", EXECUTABLE],
-            check=True,
-        )
+    if os.path.exists(EXECUTABLE):
+        return
+
+    if not os.path.exists(CPP_SOURCE):
+        print(f"Blad: Nie znaleziono pliku {CPP_SOURCE} ani {EXECUTABLE}.")
+        sys.exit(1)
+
+    if shutil.which("g++") is None:
+        print("Blad: Nie znaleziono kompilatora 'g++' w zmiennej PATH.")
+        print("Umiesc skompilowany plik 'pi_calc.exe' w tym folderze.")
+        sys.exit(1)
+
+    print(f"Kompilowanie {CPP_SOURCE} z flaga -O3...")
+    subprocess.run(
+        ["g++", "-std=c++17", "-O3", "-pthread", CPP_SOURCE, "-o", EXECUTABLE],
+        check=True,
+    )
 
 
 def run_cpp_program(num_steps: int, num_threads: int) -> float:
@@ -44,7 +50,6 @@ def run_cpp_program(num_steps: int, num_threads: int) -> float:
         check=True,
     )
 
-    # Wyciagniecie czasu z linii: "Czas obliczen        : 0.123456 s (...)"
     match = re.search(r"Czas obliczen\s*:\s*([0-9.eE+-]+)\s*s", process.stdout)
     if not match:
         raise RuntimeError(
@@ -60,20 +65,15 @@ def main():
     threads_axis = list(range(1, MAX_THREADS + 1))
     results = {}
 
-    for steps, min_threads in TESTS_CONFIG.items():
+    for steps in STEPS_LIST:
         steps_label = f"{steps:,}".replace(",", " ")
-        print(f"\n=== Testy dla N = {steps_label} (od {min_threads} do {MAX_THREADS} watkow) ===")
+        print(f"\n=== Testy dla N = {steps_label} (od 1 do {MAX_THREADS} watkow) ===")
         times_for_steps = []
 
         for t in threads_axis:
-            if t < min_threads:
-                # None sprawia, ze wykres dla tej serii zacznie sie dopiero od min_threads
-                times_for_steps.append(None)
-                continue
-
             elapsed = run_cpp_program(steps, t)
             times_for_steps.append(elapsed)
-            print(f"Watki: {t:2d} | Czas: {elapsed:.6f} s")
+            print(f"Watki: {t:2d} | Czas: {elapsed:.6f} s", flush=True)
 
         results[steps] = times_for_steps
 

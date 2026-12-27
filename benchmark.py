@@ -1,3 +1,24 @@
+## @file benchmark.py
+# @brief Automatyzacja pomiarów programu C++ i rysowanie wykresu w Matplotlib.
+# @author Jakub Pyrdoł
+#
+# @details Dla trzech wartości N skrypt uruchamia program kolejno z liczbą
+# wątków od 1 do 50, czyli wykonuje 150 konfiguracji w jednej serii.
+# Przekazuje parametry przez standardowe wejście procesu i odczytuje czas
+# obliczeń z jego wyjścia. Całkę oblicza C++, a nie skrypt Pythona.
+# Wykres ma trzy linie: oś X oznacza wątki, a oś Y czas w sekundach.
+#
+# @par Wymagania i uruchamianie
+# Python 3, pakiet Matplotlib oraz gotowy program C++ lub kompilator g++.
+# Skrypt należy uruchomić z katalogu zawierającego kod lub plik wykonywalny.
+# @code{.sh}
+# python -m pip install matplotlib
+# python benchmark.py
+# @endcode
+#
+# @note Każda konfiguracja jest mierzona jeden raz w obrębie serii.
+# Skrypt nie zapisuje CSV, nie wykonuje rozgrzewki ani nie oblicza median.
+
 import os
 import re
 import shutil
@@ -5,19 +26,39 @@ import subprocess
 import sys
 import matplotlib.pyplot as plt
 
+## @brief Nazwa źródła C++ używanego przy automatycznej kompilacji.
+# @details Ścieżka jest względna wobec bieżącego katalogu roboczego.
 CPP_SOURCE = "main.cpp"
+## @brief Ścieżka programu uruchamianego podczas pomiarów.
+# @details W Windows używany jest pi_calc.exe, w pozostałych systemach ./pi_calc.
 EXECUTABLE = "pi_calc.exe" if os.name == "nt" else "./pi_calc"
 
 # Lista liczb podprzedzialow calki - kazda seria przetestuje watki od 1 do 50
+## @brief Trzy liczby podprzedziałów całkowania testowane w benchmarku.
+# @details Dla każdej wartości wykonywany jest pełny zakres 1..MAX_THREADS.
 STEPS_LIST = [
     100_000_000,
     1_000_000_000,
     3_000_000_000,
 ]
 
+## @brief Największa liczba wątków testowana dla każdej wartości N.
 MAX_THREADS = 50
 
 
+## @brief Zapewnia dostępność programu C++, kompilując go w razie potrzeby.
+#
+# @details Jeśli EXECUTABLE istnieje, funkcja kończy się bez kompilacji.
+# W przeciwnym razie sprawdza źródło CPP_SOURCE i obecność g++ w PATH,
+# po czym buduje program z opcjami -std=c++17 -O3 -pthread.
+# Komunikaty diagnostyczne są wypisywane na standardowe wyjście.
+#
+# @return Brak wartości zwracanej (None).
+# @exception SystemExit Kod 1, gdy brak źródła programu albo kompilatora.
+# @exception subprocess.CalledProcessError Gdy kompilator zwróci niezerowy kod.
+# @exception OSError Gdy system nie może uruchomić procesu kompilatora.
+# @warning Istniejący program nie jest porównywany ze źródłem pod względem
+# aktualności. Po zmianie kodu należy go samodzielnie przebudować lub usunąć.
 def ensure_compiled():
     """Kompiluje program C++ z optymalizacja -O3, jesli plik wykonywalny nie istnieje."""
     if os.path.exists(EXECUTABLE):
@@ -39,6 +80,21 @@ def ensure_compiled():
     )
 
 
+## @brief Wykonuje jeden pomiar i zwraca czas podany przez program C++.
+#
+# @details Uruchamia EXECUTABLE i przekazuje na stdin dwie liczby,
+# każdą zakończoną znakiem nowej linii. Przechwytuje wyjście procesu,
+# a następnie wyszukuje wyrażeniem regularnym etykietę "Czas obliczen"
+# i wartość zakończoną jednostką s. Nie mierzy całego czasu istnienia procesu.
+#
+# @param num_steps Liczba podprzedziałów całkowania; oczekiwana dodatnia liczba całkowita.
+# @param num_threads Liczba wątków; oczekiwana liczba całkowita od 1 do 50.
+# @return Czas obliczeń w sekundach jako float, odczytany z wyjścia programu.
+# @exception subprocess.CalledProcessError Gdy program zwróci niezerowy kod wyjścia.
+# @exception OSError Gdy system nie może uruchomić pliku wykonywalnego.
+# @exception RuntimeError Gdy w wyjściu nie znaleziono oczekiwanego czasu.
+# @note Sprawdzenie poprawności danych wejściowych wykonuje program C++.
+# Zmiana jego komunikatu czasu wymaga dostosowania wyrażenia regularnego.
 def run_cpp_program(num_steps: int, num_threads: int) -> float:
     """Uruchamia program C++, podaje parametry na stdin i zwraca czas w sekundach."""
     payload = f"{num_steps}\n{num_threads}\n"
@@ -59,6 +115,20 @@ def run_cpp_program(num_steps: int, num_threads: int) -> float:
     return float(match.group(1))
 
 
+## @brief Przeprowadza pełną serię pomiarową i tworzy wykres trzech przebiegów.
+#
+# @details Wywołuje ensure_compiled(), a następnie dla każdego N z STEPS_LIST
+# uruchamia run_cpp_program() z T od 1 do MAX_THREADS. Czasy przechowuje
+# w słowniku results i wypisuje postęp w terminalu. Matplotlib rysuje po
+# jednej linii dla każdego N, dodaje opisy osi, legendę i siatkę.
+# Wykres zapisuje w bieżącym katalogu jako wykres_pi.png z rozdzielczością
+# 150 dpi, po czym wyświetla go przez plt.show().
+#
+# @return Brak wartości zwracanej (None).
+# @note Przy domyślnej konfiguracji wykonywanych jest 3 * 50 = 150 uruchomień.
+# @warning Kolejny przebieg nadpisuje obraz wykresu. Błędy kompilacji,
+# uruchamiania, odczytu czasu lub zapisu wykresu nie są tutaj przechwytywane;
+# mogą przerwać wykonanie przed ukończeniem całej serii.
 def main():
     ensure_compiled()
 
